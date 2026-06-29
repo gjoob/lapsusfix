@@ -7,23 +7,40 @@ struct HotkeyMatcherState {
     var pressedKeys: Set<UInt16> = []
 }
 
-// Examines a .flagsChanged event and returns the chord that fired, if any.
-// Fires only on press-transition of a modifier (release returns nil). c.
-func matchHotkey(
+enum ModifierTransition: Equatable {
+    case pressed(ModifierKey)
+    case released(ModifierKey)
+}
+
+struct HotkeyMatchResult {
+    let transition: ModifierTransition?
+    let chord: Chord?
+}
+
+// Examines a .flagsChanged event and returns both the modifier transition and
+// the chord that matched a press-transition, if any. c.
+func matchHotkeyEvent(
     event: NSEvent,
     state: inout HotkeyMatcherState,
     chords: [Chord]
-) -> Chord? {
-    guard event.type == .flagsChanged else { return nil }
+) -> HotkeyMatchResult {
+    guard event.type == .flagsChanged else {
+        return HotkeyMatchResult(transition: nil, chord: nil)
+    }
     let kc = event.keyCode
 
     if state.pressedKeys.contains(kc) {
         state.pressedKeys.remove(kc)
-        return nil
+        return HotkeyMatchResult(
+            transition: ModifierKey.from(keyCode: kc).map { .released($0) },
+            chord: nil
+        )
     }
     state.pressedKeys.insert(kc)
 
-    guard let pressedModifier = ModifierKey.from(keyCode: kc) else { return nil }
+    guard let pressedModifier = ModifierKey.from(keyCode: kc) else {
+        return HotkeyMatchResult(transition: nil, chord: nil)
+    }
 
     let current = ModifierFlagSet.from(event.modifierFlags.intersection(.deviceIndependentFlagsMask))
     var held = current
@@ -33,8 +50,18 @@ func matchHotkey(
         if case .modifierPress(let m) = chord.trigger,
            m == pressedModifier,
            chord.heldModifiers == held {
-            return chord
+            return HotkeyMatchResult(transition: .pressed(pressedModifier), chord: chord)
         }
     }
-    return nil
+    return HotkeyMatchResult(transition: .pressed(pressedModifier), chord: nil)
+}
+
+// Compatibility wrapper for tests and simple callers that only care whether a
+// modifier press fired immediately. c.
+func matchHotkey(
+    event: NSEvent,
+    state: inout HotkeyMatcherState,
+    chords: [Chord]
+) -> Chord? {
+    matchHotkeyEvent(event: event, state: &state, chords: chords).chord
 }

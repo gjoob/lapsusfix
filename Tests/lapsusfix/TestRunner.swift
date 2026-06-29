@@ -38,6 +38,7 @@ let sanityTests: [TestCase] = [
 let allTests: [TestCase] =
     sanityTests
     + alphabetDetectTests
+    + hotkeyMatcherTests
     + layoutMapTests
     + layoutStorageTests
     + conversionCoreTests

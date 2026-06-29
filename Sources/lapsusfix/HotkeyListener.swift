@@ -3,8 +3,11 @@ import AppKit
 final class HotkeyListener {
     private weak var delegate: AppDelegate?
     private var monitor: Any?
+    private var bareModifierKeyDownMonitor: Any?
     private let workQueue = DispatchQueue(label: "io.github.gjoob.lapsusfix.work", qos: .userInitiated)
     private var matcherState = HotkeyMatcherState()
+    private var pendingBareModifierChord: Chord?
+    private var pendingBareModifierTrigger: ModifierKey?
 
     // Cached on a backing field so we don't JSON-decode Preferences on every
     // flagsChanged event. Refreshed by reloadChords() when the user edits. c.
@@ -30,12 +33,57 @@ final class HotkeyListener {
         if let monitor = self.monitor {
             NSEvent.removeMonitor(monitor)
         }
+        disarmBareModifierChord()
     }
 
     private func handle(_ event: NSEvent) {
-        guard let chord = matchHotkey(event: event, state: &matcherState, chords: chords) else {
+        let result = matchHotkeyEvent(event: event, state: &matcherState, chords: chords)
+
+        if case .released(let modifier) = result.transition,
+           pendingBareModifierTrigger == modifier {
+            let chord = pendingBareModifierChord
+            disarmBareModifierChord()
+            if let chord = chord {
+                fire(chord)
+            }
             return
         }
+
+        guard let chord = result.chord else { return }
+
+        if chord.isBareModifierPress {
+            armBareModifierChord(chord)
+            return
+        }
+
+        fire(chord)
+    }
+
+    private func armBareModifierChord(_ chord: Chord) {
+        guard case .modifierPress(let modifier) = chord.trigger else { return }
+        pendingBareModifierChord = chord
+        pendingBareModifierTrigger = modifier
+
+        if bareModifierKeyDownMonitor == nil {
+            bareModifierKeyDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self = self else { return }
+                guard self.pendingBareModifierChord != nil else { return }
+                Logger.verbose("bare modifier chord canceled by keyDown keyCode=\(event.keyCode)")
+                self.disarmBareModifierChord()
+            }
+        }
+    }
+
+    private func disarmBareModifierChord() {
+        pendingBareModifierChord = nil
+        pendingBareModifierTrigger = nil
+        if let monitor = bareModifierKeyDownMonitor {
+            NSEvent.removeMonitor(monitor)
+            bareModifierKeyDownMonitor = nil
+        }
+    }
+
+    private func fire(_ chord: Chord) {
         guard self.delegate?.enabled == true else { return }
 
         // Snapshot map on the callback thread; AX work runs serially on workQueue so

@@ -154,6 +154,13 @@ struct Chord: Codable, Hashable {
         }
     }
 
+    var isBareModifierPress: Bool {
+        if case .modifierPress = trigger {
+            return heldModifiers.isEmpty
+        }
+        return false
+    }
+
     static var defaultCtrlFn: Chord {
         Chord(trigger: .modifierPress(.fn), heldModifiers: [.control])
     }

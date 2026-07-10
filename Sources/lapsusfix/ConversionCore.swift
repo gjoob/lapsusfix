@@ -12,25 +12,7 @@ struct RunConversionResult: Equatable {
     let sourceAlphabet: Alphabet
 }
 
-// Classify a Character as a letter of one alphabet, or nil if not a single-alphabet letter. c.
-private func letterAlphabet(_ c: Character) -> Alphabet? {
-    var detected: Alphabet? = nil
-    for scalar in c.unicodeScalars {
-        let cls: Alphabet?
-        switch scalar.value {
-        case 0x0041...0x005A, 0x0061...0x007A:
-            cls = .latin
-        case 0x0400...0x04FF:
-            cls = .cyrillic
-        default:
-            cls = nil
-        }
-        guard let cls = cls else { return nil }
-        if let prev = detected, prev != cls { return nil }
-        detected = cls
-    }
-    return detected
-}
+// Character classification (letterAlphabet) lives in AlphabetDetect.swift. c.
 
 // Scan left from cursor and extract the run to convert. Two phases:
 //   phase 1: walk left through any non-letters (whitespace, digits, punct, emoji, ...)

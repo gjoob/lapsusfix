@@ -7,7 +7,6 @@ import Foundation
 // keyed by physical position regardless of the current input source. Source:
 // HIToolbox/Events.h kVK_* constants. c.
 enum KeyCode {
-    static let a:          CGKeyCode = 0x00
     static let c:          CGKeyCode = 0x08
     static let v:          CGKeyCode = 0x09
     static let delete:     CGKeyCode = 0x33  // Backspace (kVK_Delete). Used by the Terminal branch in ClipboardFallback. c.

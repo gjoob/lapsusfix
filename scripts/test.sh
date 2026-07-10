@@ -4,6 +4,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# arm64 macOS never shipped before 11.0, so this target looks impossible — the
+# linker silently clamps the binary to minos 11.0 and it runs fine. Keeping
+# 10.14 is deliberate: the Swift frontend checks API availability against the
+# *declared* target, so every test run enforces the repo's 10.14 floor (the
+# same check the x86_64 slice gets in build_app.sh) at zero cost. Verified
+# 2026-07-10: an 11.0-only API fails to compile under this target. c.
 TARGET="arm64-apple-macos10.14"
 BUILD_DIR="build"
 TEST_BIN="${BUILD_DIR}/lapsusfix_tests"

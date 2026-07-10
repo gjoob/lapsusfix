@@ -18,7 +18,7 @@ enum Preferences {
         static let enabled = true
         static let enInputSourceID = "com.apple.keylayout.ABC"
         static let ruInputSourceID = "com.apple.keylayout.Russian"
-        static let chords: [Chord] = [.defaultCtrlFn]
+        static let chords: [Chord] = [.defaultRightOpt]
         static let verboseLogging = false
     }
 

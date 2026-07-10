@@ -440,6 +440,27 @@ func axReadForTerminal(map: LayoutMap) -> TerminalAXResult? {
     // semantics as the standard AX selection branch. c.
     if let selection = axCopyString(workingElement, kAXSelectedTextAttribute as String), !selection.isEmpty {
         Logger.verbose("ax-read selection len=\(selection.count)")
+        // BS×N deletes at the keyboard cursor, not at the selection. A mouse
+        // selection in the scrollback or mid-command would not be replaced —
+        // the input line's tail would be eaten and the paste would land at the
+        // cursor. Only proceed when nothing but whitespace follows the
+        // selection in the buffer, i.e. the selection ends where the typed
+        // input (and the cursor) ends. Refusing is the safe default — caller
+        // gives up silently. Known limitation: a non-whitespace right prompt
+        // (zsh RPROMPT) would make this guard refuse valid selections too. c.
+        guard let fullText = axCopyValueWithRetry(workingElement),
+              let selRange = axCopyCFRange(workingElement, kAXSelectedTextRangeAttribute as String),
+              selRange.location >= 0,
+              selRange.location + selRange.length <= fullText.utf16.count
+        else {
+            Logger.verbose("ax-read: can't verify selection position — refusing")
+            return nil
+        }
+        let tailStart = String.Index(utf16Offset: selRange.location + selRange.length, in: fullText)
+        guard fullText[tailStart...].allSatisfy({ $0.isWhitespace }) else {
+            Logger.verbose("ax-read: selection doesn't end at input tail — refusing")
+            return nil
+        }
         guard let conv = selectionConversion(Array(selection), map: map) else { return nil }
         return TerminalAXResult(
             charactersToDelete: selection.count,

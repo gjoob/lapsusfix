@@ -10,10 +10,11 @@ enum ClipboardOutcome {
     case failed(reason: String)
 }
 
-// Give the user a moment to release Ctrl+Fn before we start synthesizing
-// Cmd+C / Cmd+V. If our synthetic events fire while the hotkey modifiers are
-// still physically held, the focused app may see Ctrl+Cmd+Fn+C instead of plain
-// Cmd+C, which is unreliable. 80 ms is a comfortable margin for a normal tap. c.
+// Give the user a moment to release the hotkey modifiers before we start
+// synthesizing Cmd+C / Cmd+V. If our synthetic events fire while they are
+// still physically held, the focused app may see them merged into the shortcut
+// (e.g. Ctrl+Cmd+Fn+C instead of plain Cmd+C), which is unreliable. 80 ms is a
+// comfortable margin for a normal tap. c.
 private let kHotkeyReleaseDelay: TimeInterval = 0.08
 
 // How long to wait for the focused app to consume our synthesized Cmd+V before
@@ -63,7 +64,8 @@ func performConversionViaClipboard(map: LayoutMap) -> ClipboardOutcome {
     }
 
     // 4. Cmd+C bumped changeCount. captured1 is in the pasteboard. Some apps
-    //    (MarkText) bump changeCount on Cmd+C even with no
+    //    (older MarkText builds; current ones don't bump at all on empty
+    //    selection) bump changeCount on Cmd+C even with no
     //    selection, but the plain-text payload is empty — treat that as
     //    "no selection" and re-route to prefix-extract. In Chromium
     //    Electron apps (Obsidian, VSCode, Slack, Discord) Cmd+C without a
@@ -133,10 +135,15 @@ func performConversionViaClipboard(map: LayoutMap) -> ClipboardOutcome {
     sendKey(KeyCode.leftArrow, modifiers: .maskShift)
     let cntProbe = pb.changeCount
     sendKey(KeyCode.c, modifiers: .maskCommand)
-    _ = pasteboardWaitForChange(initialCount: cntProbe)
+    // If the probe Cmd+C doesn't bump changeCount (e.g. Shift+Left shrank a
+    // 1-char selection to nothing and the app doesn't copy an empty selection —
+    // MarkText), captured2 is a stale re-read of captured1. That routes through
+    // the equality path below into probe 2, whose Shift+Right undoes the
+    // shrink — the correct outcome. Logged so misbehaving apps stay visible. c.
+    let bumped2 = pasteboardWaitForChange(initialCount: cntProbe)
     let captured2 = pb.string(forType: .string) ?? ""
     let L2 = captured2.count
-    Logger.verbose("clipboard chromium probe captured: c1=\"\(captured1.prefix(30))\" c2=\"\(captured2.prefix(30))\"")
+    Logger.verbose("clipboard chromium probe captured: bump=\(bumped2) c1=\"\(captured1.prefix(30))\" c2=\"\(captured2.prefix(30))\"")
 
     let isExtendLeft  = captured1 != captured2 && captured2.hasSuffix(captured1)
     let isShrinkRight = captured1 != captured2 && captured1.hasPrefix(captured2) && (L1 - L2 == 1)
@@ -178,10 +185,15 @@ func performConversionViaClipboard(map: LayoutMap) -> ClipboardOutcome {
         let cntProbe2 = pb.changeCount
         sendKey(KeyCode.rightArrow, modifiers: .maskShift)
         sendKey(KeyCode.c, modifiers: .maskCommand)
-        _ = pasteboardWaitForChange(initialCount: cntProbe2)
+        // No-bump here means the Shift+Right selection was empty too (or the
+        // app is slow to serve the copy). The stale re-read then equals c1, so
+        // the shrink/extend matches below can't false-positive — it lands in
+        // the both-no-op branch, where pasting over the original selection is
+        // still the right action. c.
+        let bumped3 = pasteboardWaitForChange(initialCount: cntProbe2)
         let captured3 = pb.string(forType: .string) ?? ""
         let L3 = captured3.count
-        Logger.verbose("clipboard chromium probe2: c1=\"\(captured1.prefix(30))\" c3=\"\(captured3.prefix(30))\"")
+        Logger.verbose("clipboard chromium probe2: bump=\(bumped3) c1=\"\(captured1.prefix(30))\" c3=\"\(captured3.prefix(30))\"")
 
         let isShrinkLeft  = captured1 != captured3 && captured1.hasSuffix(captured3) && (L1 - L3 == 1)
         let isExtendRight = captured1 != captured3 && captured3.hasPrefix(captured1) && (L3 - L1 == 1)
@@ -273,30 +285,55 @@ private func noSelectionViaPrefix(snapshot: String?, map: LayoutMap) -> Clipboar
         pasteboardRestoreText(snapshot)
         return .nothingToConvert
     }
-    // Two strategies for replacing only the trailing run inside the Shift+Cmd+Left
-    // selection — apps disagree on what stays alive after Cmd+C:
+    // Three strategies for replacing only the trailing run inside the Shift+Cmd+Left
+    // selection — apps disagree on what stays alive after Cmd+C and on how
+    // faithfully Cmd+C serializes the selection:
     //
     // - **Arrow-cycle (default).** Right Arrow collapses to the right edge of the
     //   prefix selection, Shift+Left × runLength re-selects exactly the run,
     //   Cmd+V replaces it. Works in every Cocoa/web/Electron app we've checked
-    //   (Firefox, WhatsApp, MarkText, Evernote, Pages, TextEdit, Claude Desktop,
+    //   (Firefox, WhatsApp, Evernote, Pages, TextEdit, Claude Desktop,
     //   Zed, Sublime, Notes, ...) — most of them either collapse selection on
-    //   Cmd+C (MarkText/ProseMirror) or keep it but still let Shift+Left re-grow
-    //   it from the right edge.
+    //   Cmd+C or keep it but still let Shift+Left re-grow it from the right
+    //   edge. Correct only while the capture length matches the on-screen
+    //   selection length.
     //
-    // - **Full-prefix replace (LibreOffice only).** LibreOffice's Right Arrow
+    // - **Full-prefix replace (LibreOffice).** LibreOffice's Right Arrow
     //   collapses Shift+Cmd+Left selection to the *left* edge (start of line)
     //   instead of the right, so the arrow cycle bleeds into the previous line.
     //   Workaround: build a new full prefix (unchanged head + converted run) and
     //   Cmd+V the lot — the still-active Shift+Cmd+Left selection covers the
     //   whole prefix, so Cmd+V replaces it cleanly. LibreOffice's selection
-    //   doesn't collapse on Cmd+C, so this path is safe there specifically. c.
+    //   doesn't collapse on Cmd+C, so this path is safe there specifically.
+    //
+    // - **Cmd+Backspace + full-prefix paste (MarkText).** MarkText trims trailing
+    //   whitespace while serializing the copy, so the capture can be shorter
+    //   than the on-screen selection; arrow-cycle counts derived from the
+    //   capture then re-select a range shifted right by the trimmed amount,
+    //   corrupting the run head (the "аforest" bug). Selection state after the
+    //   capture is untrustworthy, too: a re-issued Shift+Cmd+Left (first fix
+    //   attempt) deselected the still-alive prefix selection instead of
+    //   no-op'ing, and Cmd+V landed at the collapsed cursor. So don't depend
+    //   on selection state at all: Cmd+Backspace deletes the prefix from
+    //   either state — the live selection (which IS the prefix) if one
+    //   survives, or to start of visual line (the same boundary Shift+Cmd+Left
+    //   selects by) if collapsed — both semantics hand-verified in MarkText
+    //   2026-07-10. Then Cmd+V inserts the rebuilt full prefix. The trimmed
+    //   whitespace is absent from every pasteboard flavor (checked plain +
+    //   Chromium types, 2026-07), so it stays eaten — same tolerable loss as
+    //   MarkText's real-selection path. c.
     let result: String
     if AppContext.isLibreOffice {
         let unchangedCount = prefixChars.count - run.replaceLength
         let unchanged = String(prefixChars.prefix(unchangedCount))
         result = unchanged + String(run.replacement)
         Logger.verbose("clipboard prefix-extract: LibreOffice full-prefix replace")
+    } else if AppContext.isMarkText {
+        let unchangedCount = prefixChars.count - run.replaceLength
+        let unchanged = String(prefixChars.prefix(unchangedCount))
+        result = unchanged + String(run.replacement)
+        sendKey(KeyCode.delete, modifiers: .maskCommand)
+        Logger.verbose("clipboard prefix-extract: MarkText Cmd+BS + full-prefix paste")
     } else {
         sendKey(KeyCode.rightArrow)
         for _ in 0..<run.replaceLength {

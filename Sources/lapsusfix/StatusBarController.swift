@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 
 final class StatusBarController: NSObject, NSMenuDelegate {
     private let statusItem: NSStatusItem
@@ -8,6 +9,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private let englishSubmenu: NSMenu
     private let russianSubmenu: NSMenu
     private weak var delegate: AppDelegate?
+    private var trustTimer: Timer?
+    private var lastTrusted: Bool?
 
     init(delegate: AppDelegate) {
         self.delegate = delegate
@@ -110,14 +113,41 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         self.statusItem.menu = menu
 
         rebuildInputSourceSubmenus()
+        refreshTrustIndicator()
+        // The Sequoia ad-hoc quirk can invalidate the Accessibility grant
+        // silently while we run; poll cheaply so the icon reflects reality
+        // without waiting for the user to open the menu. c.
+        trustTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            self?.refreshTrustIndicator()
+        }
     }
 
-    // Re-sync toggles each open: enabled/launchAtLogin may have changed
-    // out-of-band (defaults edit, plist removed by user). c.
+    // Re-sync state each open: enabled/launchAtLogin may have changed
+    // out-of-band (defaults edit, plist removed by user), the trust grant may
+    // have dropped (Sequoia quirk), and keyboard layouts may have been
+    // added/removed in System Settings since launch. c.
     func menuWillOpen(_ menu: NSMenu) {
         enabledItem.state = (delegate?.enabled == true) ? .on : .off
         launchAtLoginItem.state = LoginItem.isEnabled ? .on : .off
         verboseLoggingItem.state = Preferences.verboseLogging ? .on : .off
+        refreshTrustIndicator()
+        rebuildInputSourceSubmenus()
+    }
+
+    // Status-bar trust indicator: "L" while Accessibility is granted, "L!" when
+    // it's not (hotkeys are dead then). Transitions are logged; steady state is
+    // not, so the 30 s poll stays quiet. c.
+    private func refreshTrustIndicator() {
+        let trusted = AXIsProcessTrusted()
+        if trusted == lastTrusted { return }
+        statusItem.button?.title = trusted ? "L" : "L!"
+        statusItem.button?.toolTip = trusted
+            ? "LapsusFix"
+            : "LapsusFix — no Accessibility permission, hotkeys inactive"
+        if !(lastTrusted == nil && trusted) {
+            Logger.log("accessibility trust indicator: trusted=\(trusted)")
+        }
+        lastTrusted = trusted
     }
 
     // Rebuilt on init and after every selection so checkmarks track Preferences. c.

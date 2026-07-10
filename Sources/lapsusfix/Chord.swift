@@ -154,7 +154,9 @@ struct Chord: Codable, Hashable {
         }
     }
 
-    static var defaultCtrlFn: Chord {
-        Chord(trigger: .modifierPress(.fn), heldModifiers: [.control])
+    // Default chord: a bare Right Option press (was Ctrl+Fn before 2026-07-10).
+    // Fires on the press-transition of the modifier itself. c.
+    static var defaultRightOpt: Chord {
+        Chord(trigger: .modifierPress(.rightOpt), heldModifiers: [])
     }
 }

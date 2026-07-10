@@ -4,7 +4,7 @@
 
 Маленький агент в строке меню macOS, который конвертирует текст, набранный не в той
 раскладке. Выдели текст (или просто поставь курсор сразу после него) и нажми
-**Control + Fn** — набранный кусок переводится в противоположную раскладку:
+хоткей (по умолчанию — **правый ⌥ Option**) — набранный кусок переводится в противоположную раскладку:
 `ghbdtn` становится `привет`, `Руддщ` становится `Hello`, а системная раскладка
 переключается на ту, в которую переведён последний фрагмент.
 
@@ -45,7 +45,7 @@ LapsusFix построен вокруг одного решения: он не �
 
 ## Требования
 
-- macOS 10.14 (Mojave) или новее. Universal (Apple Silicon + Intel).
+- macOS 10.14.4 (Mojave) или новее. Universal (Apple Silicon + Intel).
 - Для сборки из исходников — Xcode Command Line Tools (`xcode-select --install`).
 
 ## Установка из исходников
@@ -91,11 +91,12 @@ System Settings → Privacy & Security → Accessibility. Добавь туда 
    Калибровка сохраняется в `~/Library/Application Support/lapsusfix/layout.json`.
    При смене раскладки в подменю приложение предложит перекалибровать — таблица
    конвертации привязана к конкретной паре раскладок.
-3. **Конвертация:** выдели текст и нажми **Control + Fn**; либо поставь курсор сразу
+3. **Конвертация:** выдели текст и нажми **правый ⌥**; либо поставь курсор сразу
    после ошибочно набранного слова и нажми хоткей — перебьётся слово.
    Системная раскладка переключится на ту, в которую переведён последний фрагмент.
-4. **Настройка хоткеев:** меню → *Hotkeys…*. Рекордер понимает сочетания из
-   модификаторов (как Ctrl+Fn) и различает левые и правые модификаторы.
+4. **Настройка хоткеев:** меню → *Hotkeys…*. По умолчанию — **правый ⌥ (Option)**;
+   рекордер понимает и сочетания из модификаторов (например Ctrl+Fn), различая
+   левые и правые.
 5. **Автоматический запуск при старте системы:** переключатель в меню.
 
 ### Логирование
@@ -141,8 +142,9 @@ Electron-приложения и часть нативных идут через
 - **Холодный старт LibreOffice:** первые секунды после запуска LibreOffice
   конвертация может не сработать. Подожди немного и повтори.
 - **Обрезка крайних пробелов в некоторых полях:** Evernote, поле поиска google.com
-  и похожие JS-инпуты срезают пробелы по краям при вставке. Сама конвертация верна —
-  страдают только крайние пробелы.
+  и похожие JS-инпуты срезают пробелы по краям при вставке; MarkText срезает
+  хвостовые пробелы ещё при копировании, поэтому пробел перед курсором съедается
+  при конвертации. Сама конвертация верна — страдают только крайние пробелы.
 - **Markdown-редакторы:** символы разметки (`*`, `_`, `#`, …), попавшие в выделение,
   конвертируются позиционно и могут поломать разметку — LapsusFix не разбирает
   markdown.
@@ -150,7 +152,9 @@ Electron-приложения и часть нативных идут через
   многострочная конвертация использует параграфную эвристику; если дотянуть выделение
   до самого конца строки, может остаться лишняя пустая строка. Откатывается через ⌘Z.
 - **Apple Terminal:** иногда хоткей не срабатывает (Accessibility не отдаёт поле —
-  зависит от состояния окна/вкладки) — повтори или выдели мышью. Только что
+  зависит от состояния окна/вкладки) — повтори или выдели мышью. Конвертируется
+  только выделение, прилегающее к концу набранной команды; выделение в scrollback
+  или середине строки игнорируется (защита от порчи ввода). Только что
   вставленный текст может на какое-то время остаться подсвеченным.
 - **Чужой буфер обмена сохраняется только как обычный текст.** При фоллбэке на буфер
   LapsusFix снимает и восстанавливает лишь текстовое содержимое (до 500 КБ). Если в
@@ -192,8 +196,9 @@ logging**, воспроизведи и приложи лог к issue.
 [Русский](#lapsusfix) · English
 
 A small macOS menu-bar agent that converts text typed in the wrong keyboard layout.
-Select the text (or just put the cursor right after it) and press **Control + Fn** —
-what you typed is converted to the opposite layout: `ghbdtn` becomes `привет`,
+Select the text (or just put the cursor right after it) and press the hotkey
+(default: **Right ⌥ Option**) — what you typed is converted to the opposite
+layout: `ghbdtn` becomes `привет`,
 `Руддщ` becomes `Hello`, and the system input source switches to the layout the
 text now ends in.
 
@@ -234,7 +239,7 @@ are converted.
 
 ## Requirements
 
-- macOS 10.14 (Mojave) or later. Universal (Apple Silicon + Intel).
+- macOS 10.14.4 (Mojave) or later. Universal (Apple Silicon + Intel).
 - To build from source — Xcode Command Line Tools (`xcode-select --install`).
 
 ## Installing from source
@@ -283,11 +288,12 @@ Unit tests for the conversion core: `bash scripts/test.sh`.
    Shift). Calibration is saved to `~/Library/Application Support/lapsusfix/layout.json`.
    When you change a layout in the submenu, the app offers to recalibrate — the
    conversion table is tied to one specific layout pair.
-3. **Conversion:** select the text and press **Control + Fn**; or put the cursor right
+3. **Conversion:** select the text and press **Right ⌥**; or put the cursor right
    after a mistyped word and press the hotkey — the word is converted. The system
    input source then switches to the layout the text now ends in.
-4. **Hotkey setup:** menu → *Hotkeys…*. The recorder understands modifier-only
-   combinations (like Ctrl+Fn) and distinguishes left and right modifiers.
+4. **Hotkey setup:** menu → *Hotkeys…*. The default is **Right ⌥ (Option)**; the
+   recorder also understands modifier-only combinations (like Ctrl+Fn) and
+   distinguishes left and right modifiers.
 5. **Launch at login:** a toggle in the menu.
 
 ### Logging
@@ -331,8 +337,10 @@ ones, go through the clipboard fallback. A few specific quirks remain:
 - **LibreOffice cold start:** for the first few seconds after LibreOffice launches, a
   conversion may not fire. Wait a moment and try again.
 - **Edge spaces trimmed in some fields:** Evernote, the google.com search box, and
-  similar JS inputs strip leading and trailing spaces on paste. The conversion itself is
-  correct — only the edge spaces are affected.
+  similar JS inputs strip leading and trailing spaces on paste; MarkText strips
+  trailing spaces already at copy time, so a space before the cursor is eaten by
+  a conversion. The conversion itself is correct — only the edge spaces are
+  affected.
 - **Markdown editors:** markup characters (`*`, `_`, `#`, …) caught in a selection are
   converted positionally and can break the markup — LapsusFix does not parse markdown.
 - **Chromium/Slate editors (Claude Desktop, possibly Slack/Discord):** multi-line
@@ -340,7 +348,9 @@ ones, go through the clipboard fallback. A few specific quirks remain:
   line, an extra blank line may remain. Undo with ⌘Z.
 - **Apple Terminal:** sometimes the hotkey does nothing (Accessibility doesn't return
   the field — it depends on the window/tab state) — try again or select with the
-  mouse. Just-pasted text may stay highlighted for a while.
+  mouse. Only a selection adjacent to the end of the typed command is converted;
+  selections in the scrollback or mid-line are ignored (protects the input line).
+  Just-pasted text may stay highlighted for a while.
 - **Your existing clipboard contents are preserved only as plain text.** During the
   clipboard fallback, LapsusFix captures and restores only text content (up to
   500 KB). If the clipboard held formatting (RTF/HTML), an image, files, or more than
